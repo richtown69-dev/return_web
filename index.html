@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>반품 사유 분석 및 스타일별 집계 시스템</title>
+    <!-- Google Fonts (Pretendard & Inter) -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css" />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- CSS Link -->
+    <link rel="stylesheet" href="style.css">
+    <!-- SheetJS (XLSX) for reading Excel -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- ExcelJS for writing advanced styled Excels with charts -->
+    <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+    <!-- Chart.js for visualization -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body>
+    <div class="app-container">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <i data-lucide="bar-chart-3" class="brand-icon"></i>
+                <span class="brand-name">ReturnFlow</span>
+            </div>
+            <nav class="sidebar-nav">
+                <button class="nav-item active" data-tab="dashboard">
+                    <i data-lucide="layout-dashboard"></i>
+                    <span>대시보드</span>
+                </button>
+                <button class="nav-item" data-tab="mapping">
+                    <i data-lucide="settings-2"></i>
+                    <span>반품 사유 설정</span>
+                </button>
+                <button class="nav-item" data-tab="data-mgmt">
+                    <i data-lucide="database"></i>
+                    <span>데이터 백업/복원</span>
+                </button>
+            </nav>
+            <div class="sidebar-footer">
+                <div class="theme-toggle" id="themeToggleBtn">
+                    <i data-lucide="sun" class="sun-icon"></i>
+                    <i data-lucide="moon" class="moon-icon"></i>
+                    <span class="theme-text">테마 변경</span>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Main Content Area -->
+        <main class="main-content">
+            <!-- Header Grid: Title, Update Date, Memo -->
+            <header class="header">
+                <div class="header-info">
+                    <h1>반품 사유 분석 및 집계 대시보드</h1>
+                    <p class="subtitle">엑셀 업로드를 기반으로 상품별 반품 사유를 자동 분류 및 시각화합니다.</p>
+                </div>
+                <div class="header-memo-card glass-panel">
+                    <div class="memo-field-group">
+                        <div class="memo-field">
+                            <label for="lastUpdateDate"><i data-lucide="calendar"></i> 최종 업데이트 일자</label>
+                            <input type="date" id="lastUpdateDate" class="input-field">
+                        </div>
+                        <div class="memo-field flex-grow">
+                            <label for="memoText"><i data-lucide="file-text"></i> 관리자 메모</label>
+                            <textarea id="memoText" placeholder="반품 현황 관련 주의사항이나 특이사항을 기록하세요..." class="textarea-field"></textarea>
+                        </div>
+                        <button id="saveMemoBtn" class="btn btn-primary btn-sm">
+                            <i data-lucide="save"></i> 저장
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <!-- TAB 1: DASHBOARD -->
+            <section id="dashboard-tab" class="tab-content active">
+                <!-- Upload & Filter Action Panel -->
+                <div class="actions-panel glass-panel">
+                    <div class="upload-section">
+                        <div class="drop-zone" id="dropZone">
+                            <i data-lucide="upload-cloud" class="upload-icon"></i>
+                            <p>여러 엑셀 파일을 드래그하여 놓거나 <strong>파일 선택</strong>을 클릭하세요.</p>
+                            <span class="upload-subtext">주문번호 중복은 자동으로 제외됩니다.</span>
+                            <input type="file" id="excelFilesInput" multiple accept=".xlsx, .xls" class="file-input">
+                        </div>
+                        <div id="uploadedFilesList" class="uploaded-files-list"></div>
+                    </div>
+                    
+                    <div class="filter-export-section">
+                        <div class="filter-group">
+                            <h3 class="section-title-sm"><i data-lucide="filter"></i> 기간 설정 (엑셀 다운로드용)</h3>
+                            <div class="date-inputs">
+                                <input type="date" id="startDate" class="input-field" placeholder="시작일">
+                                <span>~</span>
+                                <input type="date" id="endDate" class="input-field" placeholder="종료일">
+                            </div>
+                        </div>
+                        <div class="btn-group">
+                            <button id="downloadCumulativeExcelBtn" class="btn btn-success flex-grow">
+                                <i data-lucide="download"></i> 전체 누적 엑셀 다운로드
+                            </button>
+                            <button id="downloadPeriodExcelBtn" class="btn btn-info flex-grow">
+                                <i data-lucide="calendar-range"></i> 기간별 엑셀 다운로드
+                            </button>
+                        </div>
+                        <div class="data-summary-badge">
+                            <span>총 저장된 유니크 주문 건수: <strong id="totalOrdersCount">0</strong>건</span>
+                            <div style="margin-left: auto; display: flex; gap: 8px;">
+                                <button id="loadMockBtn" class="btn btn-secondary btn-xs">
+                                    <i data-lucide="sparkles"></i> 샘플 데이터 로드
+                                </button>
+                                <button id="clearDataBtn" class="btn btn-danger btn-xs">
+                                    <i data-lucide="trash-2"></i> 전체 데이터 초기화
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Statistics Cards -->
+                <div class="stats-grid">
+                    <div class="stat-card glass-panel count-total">
+                        <div class="stat-icon"><i data-lucide="shopping-bag"></i></div>
+                        <div class="stat-info">
+                            <span class="stat-label">총 반품 상품 수량</span>
+                            <span class="stat-value" id="statTotalQty">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-change">
+                        <div class="stat-info">
+                            <span class="stat-label">단순변심</span>
+                            <span class="stat-value" id="statReason1">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-defect">
+                        <div class="stat-info">
+                            <span class="stat-label">상품불량</span>
+                            <span class="stat-value" id="statReason2">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-size">
+                        <div class="stat-info">
+                            <span class="stat-label">사이즈불만족</span>
+                            <span class="stat-value" id="statReason3">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-material">
+                        <div class="stat-info">
+                            <span class="stat-label">재질/소재</span>
+                            <span class="stat-value" id="statReason4">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-color">
+                        <div class="stat-info">
+                            <span class="stat-label">색상</span>
+                            <span class="stat-value" id="statReason5">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-wrong">
+                        <div class="stat-info">
+                            <span class="stat-label">오배송</span>
+                            <span class="stat-value" id="statReason6">0</span>
+                        </div>
+                    </div>
+                    <div class="stat-card glass-panel count-etc">
+                        <div class="stat-info">
+                            <span class="stat-label">기타</span>
+                            <span class="stat-value" id="statReason7">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Dynamic Detail Panel (Appears when active) -->
+                <div class="detail-panel glass-panel" id="detailPanel" style="display: none; margin-bottom: 24px;">
+                    <div class="panel-header">
+                        <h2>
+                            <i data-lucide="search-code"></i> 
+                            스타일넘버 <span id="detailStyleNumber" class="highlight"></span> 상세 반품 목록
+                        </h2>
+                        <button class="btn btn-xs btn-danger" id="closeDetailPanelBtn">닫기</button>
+                    </div>
+                    <div class="table-wrapper max-h-300">
+                        <table class="detail-table">
+                            <thead>
+                                <tr>
+                                    <th>주문번호</th>
+                                    <th>원본 상품코드</th>
+                                    <th>반품 유형 (대분류)</th>
+                                    <th>원인 사유 / 상세 사유</th>
+                                    <th>주문/반품 일자</th>
+                                    <th>파일명</th>
+                                </tr>
+                            </thead>
+                            <tbody id="detailTableBody">
+                                <!-- Dynamic rows -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Visualization & Aggregate Table Grid -->
+                <div class="dashboard-grid">
+                    <!-- Chart Section -->
+                    <div class="chart-container glass-panel">
+                        <div class="panel-header">
+                            <h2><i data-lucide="pie-chart"></i> 반품 사유 시각화</h2>
+                            <div class="chart-type-toggle">
+                                <button class="btn btn-xs active" id="btnChartDoughnut">도넛형</button>
+                                <button class="btn btn-xs" id="btnChartBar">바형</button>
+                            </div>
+                        </div>
+                        <div class="chart-wrapper">
+                            <canvas id="returnReasonChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Search and Aggregation Table -->
+                    <div class="table-container glass-panel">
+                        <div class="panel-header">
+                            <h2><i data-lucide="list-filter"></i> 상품코드별 집계 목록</h2>
+                            <div class="search-box">
+                                <i data-lucide="search" class="search-icon"></i>
+                                <input type="text" id="styleSearchInput" placeholder="스타일넘버 검색..." class="input-field search-input">
+                            </div>
+                        </div>
+                        <div class="table-wrapper aggregate-table-wrapper">
+                            <table class="aggregate-table" id="aggregateTable">
+                                <thead>
+                                    <tr>
+                                        <th>상품코드</th>
+                                        <th class="clickable-header" data-sort="change">단순변심</th>
+                                        <th class="clickable-header" data-sort="defect">상품불량</th>
+                                        <th class="clickable-header" data-sort="size">사이즈불만족</th>
+                                        <th class="clickable-header" data-sort="material">재질/소재</th>
+                                        <th class="clickable-header" data-sort="color">색상</th>
+                                        <th class="clickable-header" data-sort="wrong">오배송</th>
+                                        <th class="clickable-header" data-sort="etc">기타</th>
+                                        <th class="clickable-header" data-sort="total">합계</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="aggregateTableBody">
+                                    <tr>
+                                        <td colspan="9" class="empty-row">데이터를 업로드해 주세요.</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="table-footer">
+                            <span class="table-info-text">항목의 집계 숫자를 클릭하면 아래에 상세 사유 조회가 표시됩니다.</span>
+                        </div>
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- TAB 2: MAPPING RULES CONFIGURATION -->
+            <section id="mapping-tab" class="tab-content">
+                <div class="mapping-container glass-panel">
+                    <div class="panel-header">
+                        <h2><i data-lucide="settings-2"></i> 반품 사유 분류 매핑 관리</h2>
+                        <p class="panel-desc">엑셀의 '반품사유' 컬럼 내 텍스트에 아래 문구가 포함될 경우 해당 카테고리로 매핑합니다. (쉼표로 구분)</p>
+                    </div>
+                    
+                    <div class="mapping-grid" id="mappingRuleGrid">
+                        <!-- Dynamic Mapping Rules Form -->
+                    </div>
+
+                    <div class="panel-actions">
+                        <button id="resetMappingBtn" class="btn btn-secondary">
+                            <i data-lucide="rotate-ccw"></i> 기본값으로 복원
+                        </button>
+                        <button id="saveMappingBtn" class="btn btn-primary">
+                            <i data-lucide="save"></i> 설정 저장 및 재계산
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mapping-guide-panel glass-panel">
+                    <h2><i data-lucide="info"></i> 컬럼 및 상품코드 자동 변환 규칙</h2>
+                    <div class="guide-content">
+                        <div class="guide-item">
+                            <h3>1. 컬럼명 자동 통합 (동일 문구 인식)</h3>
+                            <ul>
+                                <li><strong>주문번호</strong>: 주문번호, 주문번호-순번, 원주문번호</li>
+                                <li><strong>상품코드</strong>: 상품코드, 스타일넘버, 판매자상품코드, 품목번호</li>
+                                <li><strong>반품사유</strong>: 사유(부담주체), 반품사유, 반품유형</li>
+                                <li><strong>상세사유</strong>: 상세사유 (존재할 경우 반품사유보다 우선해서 상세 목록에 출력됩니다.)</li>
+                            </ul>
+                        </div>
+                        <div class="guide-item">
+                            <h3>2. 상품코드 (스타일넘버) 정제 규칙</h3>
+                            <p>품목번호 등 상품코드 데이터 파싱 시:</p>
+                            <ul>
+                                <li>접두사 <code>33874_</code> 제거</li>
+                                <li>접미사 <code>_00**</code> (예: <code>_0001</code>, <code>_0012</code>) 제거</li>
+                                <li>예시: <code>33874_KNIT-M-02_0003</code> → <strong><code>KNIT-M-02</code></strong> 로 집계</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 3: DATA MANAGEMENT & BACKUP/RESTORE -->
+            <section id="data-mgmt-tab" class="tab-content">
+                <div class="grid-2col">
+                    <!-- Backup & Restore -->
+                    <div class="backup-panel glass-panel">
+                        <h2><i data-lucide="shield-check"></i> 데이터 백업 및 복원</h2>
+                        <p class="panel-desc">현재 브라우저 로컬 저장소에 저장된 모든 데이터(반품 목록, 주문번호, 메모, 매핑 설정)를 파일로 저장하거나 복구합니다.</p>
+                        
+                        <div class="backup-actions">
+                            <div class="action-card">
+                                <h3>데이터 백업</h3>
+                                <p>모든 데이터와 매핑 설정을 하나의 JSON 파일로 다운로드합니다. 정기적인 백업을 권장합니다.</p>
+                                <button id="backupDataBtn" class="btn btn-success btn-block">
+                                    <i data-lucide="download-cloud"></i> 백업 파일 생성 (.json)
+                                </button>
+                            </div>
+                            <div class="action-card">
+                                <h3>데이터 복원</h3>
+                                <p>이전에 백업한 JSON 파일을 선택하여 데이터를 복원합니다. 복원 시 <strong>기존 데이터가 덮어씌워지므로</strong> 주의하세요.</p>
+                                <div class="file-input-wrapper">
+                                    <button class="btn btn-primary btn-block btn-file-trigger">
+                                        <i data-lucide="upload-cloud"></i> 백업 파일 선택
+                                    </button>
+                                    <input type="file" id="restoreFileInput" accept=".json" class="file-input-hidden">
+                                </div>
+                                <div id="restoreFileInfo" class="file-info-text"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Usage Statistics -->
+                    <div class="info-panel glass-panel">
+                        <h2><i data-lucide="hard-drive"></i> 저장 공간 현황</h2>
+                        <div class="storage-stats">
+                            <div class="storage-bar-wrapper">
+                                <div class="storage-bar" id="storageBar" style="width: 0%;"></div>
+                            </div>
+                            <p class="storage-text" id="storageText">로컬 저장소 사용량 계산 중...</p>
+                        </div>
+                        <div class="data-tips">
+                            <h3><i data-lucide="lightbulb"></i> 원활한 사용을 위한 팁</h3>
+                            <ul>
+                                <li>이 웹 앱은 데이터를 서버에 전송하지 않고 사용자의 <strong>PC 로컬 저장소(localStorage/IndexedDB)</strong>에 안전하게 보관합니다.</li>
+                                <li>브라우저 캐시나 쿠키를 삭제할 때 로컬 저장소 데이터도 함께 삭제될 수 있으므로, 업무 마감 시 반드시 <strong>백업 파일 다운로드</strong>를 수행해 주세요.</li>
+                                <li>수십만 건 이상의 대량 데이터를 보관할 때는 주기적으로 불필요한 과거 데이터를 초기화하는 것이 좋습니다.</li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Alert / Toast Component -->
+    <div id="toast" class="toast"></div>
+
+    <!-- JS Link -->
+    <script src="app.js"></script>
+</body>
+</html>
